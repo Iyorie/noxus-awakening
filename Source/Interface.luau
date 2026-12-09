@@ -1,5 +1,5 @@
 return function(env,owner)
-local catalog = require(owner.Catalog)
+local catalog = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/Iyorie/noxus-awakening/refs/heads/main/Source/Catalog.luau")))()
 local rgb = Color3.fromRGB
 local purple, green = rgb(161,64,241), rgb(61,220,132)
 local ink, muted, dark = rgb(244,243,248), rgb(169,166,184), rgb(13,12,18)
@@ -574,7 +574,9 @@ env:connect(env.Run.RenderStepped,function(dt)
         pageMove(math.min(dt,.05),p)
     end
 end)
-owner.Destroying:Once(function() env:destroy();gui:Destroy() end)
+if owner then
+    owner.Destroying:Once(function() env:destroy();gui:Destroy() end)
+end
 render()
 playIntro()
 end

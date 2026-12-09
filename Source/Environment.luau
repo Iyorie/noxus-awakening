@@ -4,12 +4,12 @@ Env.__index = Env
 
 function Env.new(owner)
     local self = setmetatable({}, Env)
-    self.Speed = math.clamp(owner:GetAttribute("PlaybackSpeed") or 1.12, 0.25, 3)
+    self.Speed = math.clamp((owner and owner:GetAttribute("PlaybackSpeed")) or 1.12, 0.25, 3)
     self.Input = game:GetService("UserInputService")
     self.Run = game:GetService("RunService")
     self.Tween = game:GetService("TweenService")
     self.PlayerGui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
-    self.assets = owner:WaitForChild("Images")
+    self.assets = owner and owner:FindFirstChild("Images")
     self.encoding = game:GetService("EncodingService")
     self.assetService = game:GetService("AssetService")
     self.cache = {}
@@ -32,17 +32,19 @@ end
 
 -- The image provider accepts published Roblox IDs or the bundled lossless pixel data.
 function Env:paint(item,name)
-    local data = assert(self.assets:FindFirstChild(name),"Missing Noxus image "..name)
-    local id = data:GetAttribute("AssetId")
+    local data = self.assets and self.assets:FindFirstChild(name)
+    local id = data and data:GetAttribute("AssetId")
     if id and tostring(id) ~= "" then
         item.Image = "rbxassetid://"..tostring(id)
         return
     end
     local cached = self.cache[name]
     if not cached then
-        local image = self.assetService:CreateEditableImage({Size=Vector2.new(data.Width.Value,data.Height.Value)})
+        local url = "https://raw.githubusercontent.com/Iyorie/noxus-awakening/refs/heads/main/Source/Pixels/" .. name .. ".luau"
+        local chunks, width, height = assert(loadstring(game:HttpGet(url)))()
+        local image = self.assetService:CreateEditableImage({Size=Vector2.new(width,height)})
         assert(image,"Image memory unavailable for "..name..". Set its AssetId to the imported PNG ID.")
-        local compressed = self.encoding:Base64Decode(buffer.fromstring(table.concat(require(data.Pixels))))
+        local compressed = self.encoding:Base64Decode(buffer.fromstring(table.concat(chunks)))
         local pixels = self.encoding:DecompressBuffer(compressed,Enum.CompressionAlgorithm.Zstd)
         image:WritePixelsBuffer(Vector2.zero,image.Size,pixels)
         cached = {image=image,users=0}

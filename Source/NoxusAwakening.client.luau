@@ -1,6 +1,6 @@
-local env = require(script.Environment).new(script)
+local env = assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/Iyorie/noxus-awakening/refs/heads/main/Source/Environment.luau")))().new(script)
 local ok, err = xpcall(function()
-    require(script.Interface)(env,script)
+    assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/Iyorie/noxus-awakening/refs/heads/main/Source/Interface.luau")))()(env,script)
 end,debug.traceback)
 if not ok then
     env:destroy()

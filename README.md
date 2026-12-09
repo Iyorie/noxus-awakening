@@ -4,6 +4,14 @@
 
 Insert NoxusAwakening.rbxmx from file under StarterPlayer > StarterPlayerScripts. Press Play. The LocalScript contains the environment, interface, catalog, and pixel data. No external HTTP requests run in game.
 
+## GitHub loader
+
+The standalone Luau entry point loads the interface, catalog, environment, and pixel data from this public repository. Run it in a client runtime that provides both `game:HttpGet` and `loadstring`. The Studio installation above uses the bundled model.
+
+```luau
+assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/Iyorie/noxus-awakening/refs/heads/main/Source/NoxusAwakening.client.luau")))()
+```
+
 ## Artwork
 
 The default image provider uses EditableImage. For a published experience, use its applicable Mesh & Image API permissions or upload the PNGs through Asset Manager. To use an uploaded PNG, open NoxusAwakening > Images > the matching folder and add a string attribute named AssetId containing the numeric image ID. You can mix providers image by image.
