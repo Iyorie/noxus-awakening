@@ -53,25 +53,44 @@ end
 local gui=make("ScreenGui",env.PlayerGui,{Name="NoxusAwakening",ResetOnSpawn=false,
     IgnoreGuiInset=true,DisplayOrder=20,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
 env.metrics=gui
-local root=frame(gui,0,0,0,0,rgb(18,18,12))
+local root=frame(gui,0,0,0,0)
+root.Name="WindowRoot"
 root.Size=UDim2.fromScale(1,1)
--- A solid background can be drawn as soon as the client script starts.
-root.BackgroundColor3=rgb(8,7,11)
-local outside=image(root,0,0,0,0,"Outer")
-outside.Size=UDim2.fromScale(1,1)
-local windowFactor=1
+local gripLeft,gripRight=432,812
+local windowFactor,windowSlide=1,0
+local windowOffset=Vector2.zero
 local win=frame(root,0,0,1454,875,dark)
+win.Name="NoxusWindow"
 win.AnchorPoint=Vector2.new(.5,.5)
-win.Position=UDim2.fromScale(.5,.5)
 win.ClipsDescendants=true
 rounded(win,15)
 local scale=make("UIScale",win,{})
+local function positionWindow()
+    win.Position=UDim2.new(.5,windowOffset.X,.5,windowOffset.Y+windowSlide)
+end
+local function clampWindow()
+    local size=root.AbsoluteSize
+    if size.X<=0 or size.Y<=0 then return end
+    local factor=scale.Scale/windowFactor
+    local visibleGrip=math.min(96*factor,size.X/2)
+    local minX=visibleGrip-size.X/2-(gripRight-727)*factor
+    local maxX=size.X/2-visibleGrip-(gripLeft-727)*factor
+    local minY=-size.Y/2+437.5*factor
+    local maxY=size.Y/2+437.5*factor-74*factor
+    windowOffset=Vector2.new(
+        math.clamp(windowOffset.X,minX,maxX),
+        math.clamp(windowOffset.Y,minY,math.max(minY,maxY))
+    )
+    positionWindow()
+end
 local function resize()
-    local s=root.AbsoluteSize
-    scale.Scale=math.clamp(math.min((s.X-32)/1454,(s.Y-32)/875),0.01,1.5)*windowFactor
+    local size=root.AbsoluteSize
+    scale.Scale=math.clamp(math.min((size.X-32)/1454,(size.Y-32)/875),.01,1.5)*windowFactor
+    clampWindow()
 end
 root:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 resize()
+positionWindow()
 local backgrounds=frame(win,0,0,1454,875)
 local original=image(backgrounds,0,0,1454,875,"Bg_psy")
 local backgroundId="psy"
@@ -85,27 +104,14 @@ local function changeBackground(id)
         old:Destroy()
     end)
 end
-local starLayer=frame(win,0,0,1454,875)
 local rng=Random.new(920)
-local starClock=env.elapsed()
-local stars={}
-for i=0,45 do
-    local seed=i*31+7
-    local function random()
-        seed=seed*16807%2147483647
-        return seed/2147483647
-    end
-    local x,y,size,delay,duration=random()*1454,random()*875,.7+random()*1.5,random()*6,3+random()*5
-    local dot=frame(starLayer,x,y,size,size,ink,.8)
-    rounded(dot,3)
-    stars[i+1]={dot=dot,delay=delay,duration=duration}
-end
 local function pulse(phase)
     local u=phase%1
     return Motion.sample(Motion.inOut,u<.5 and u*2 or (1-u)*2)
 end
 local page=frame(win,0,0,1454,875)
 local header=frame(win,0,0,1454,74)
+header.Name="TitleBar"
 header.ZIndex=5
 image(header,0,0,727,74,"HeaderLeft")
 image(header,727,0,727,74,"HeaderRight")
@@ -118,6 +124,38 @@ local render,search,settings,playIntro,hide,show
 local pageMove,choose,liveUpdate,searchKey,closeIntro
 local closed=false
 local hiding=false
+local dragInput,dragPoint
+local grip=frame(header,gripLeft,0,gripRight-gripLeft,74)
+grip.Name="WindowDragHandle"
+grip.Active=true
+grip.ZIndex=3
+grip.InputBegan:Connect(function(input)
+    local kind=input.UserInputType
+    if intro or hiding or not win.Interactable or dragInput then return end
+    if kind==Enum.UserInputType.MouseButton1 or kind==Enum.UserInputType.Touch then
+        dragInput=input
+        dragPoint=Vector2.new(input.Position.X,input.Position.Y)
+    end
+end)
+env:connect(env.Input.InputChanged,function(input)
+    if not dragInput then return end
+    if dragInput.UserInputType==Enum.UserInputType.Touch then
+        if input~=dragInput then return end
+    elseif input.UserInputType~=Enum.UserInputType.MouseMovement then
+        return
+    end
+    local point=Vector2.new(input.Position.X,input.Position.Y)
+    windowOffset+=point-dragPoint
+    dragPoint=point
+    clampWindow()
+end)
+env:connect(env.Input.InputEnded,function(input)
+    if input==dragInput or (dragInput and dragInput.UserInputType==Enum.UserInputType.MouseButton1
+        and input.UserInputType==Enum.UserInputType.MouseButton1) then
+        dragInput=nil
+    end
+end)
+env:connect(env.Input.WindowFocusReleased,function() dragInput=nil end)
 local flightRect,flightWidget,departing
 local function dismiss()
     if modal then
@@ -249,10 +287,48 @@ local function badge(parent,x,y,w,title)
     tag.BackgroundTransparency=0;tag.BackgroundColor3=rgb(15,43,31);rounded(tag,6)
     return tag
 end
-local function backButton(asset,fn)
-    local w=asset=="HomeButton" and 91 or 109
-    image(page,44,91,w,42,asset)
-    hit(page,44,91,w,42,asset.."Hit",fn)
+local navFill,navHover,navInk=rgb(15,13,21),rgb(29,26,37),rgb(214,211,224)
+local function navigationButton(x,y,w,h,name,radius,fn)
+    local button=rect("TextButton",page,x,y,w,h)
+    button.Name=name
+    button.Text=""
+    button.AutoButtonColor=false
+    button.BackgroundTransparency=0
+    button.BackgroundColor3=navFill
+    rounded(button,radius)
+    local outline=make("UIStroke",button,{Color=Color3.new(1,1,1),Transparency=.90,Thickness=1,
+        ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+    button.MouseEnter:Connect(function()
+        env:animate(button,.25,{BackgroundColor3=navHover})
+        env:animate(outline,.25,{Transparency=.80})
+    end)
+    button.MouseLeave:Connect(function()
+        env:animate(button,.25,{BackgroundColor3=navFill})
+        env:animate(outline,.25,{Transparency=.90})
+    end)
+    button.Activated:Connect(fn)
+    return button
+end
+local function navLine(parent,x1,y1,x2,y2)
+    local a,b=Vector2.new(x1,y1),Vector2.new(x2,y2)
+    local center=(a+b)/2
+    local line=frame(parent,center.X,center.Y,(b-a).Magnitude+1,1.6,navInk)
+    line.AnchorPoint=Vector2.new(.5,.5)
+    line.Rotation=math.deg(math.atan2(y2-y1,x2-x1))
+    rounded(line,1)
+end
+local function chevron(button,x,y,direction)
+    navLine(button,x-2.5*direction,y-4.5,x+2*direction,y)
+    navLine(button,x+2*direction,y,x-2.5*direction,y+4.5)
+end
+local function backButton(name,fn)
+    local home=name=="HomeButton"
+    local w=home and 91 or 109
+    local button=navigationButton(44,91,w,42,name.."Hit",11,fn)
+    navLine(button,18,21,28,21)
+    navLine(button,18,21,22,17)
+    navLine(button,18,21,22,25)
+    text(button,36,0,w-42,42,home and "Home" or "Universe",12,true,navInk)
 end
 local function detail(fly)
     local e=catalog[current]
@@ -413,8 +489,9 @@ local function detail(fly)
 end
 local function universe(fly)
     local stage=frame(page,0,74,1454,801)
-    stage.ClipsDescendants=true;stage.Active=true
+    stage.Name="UniverseStage";stage.ClipsDescendants=true;stage.Active=true
     local world=frame(stage,0,0,0,0)
+    world.Name="UniverseWorld"
     local worldScale=make("UIScale",world,{Scale=1})
     local start=catalog[current]
     local aim=Vector2.new(738,352.5)
@@ -441,10 +518,12 @@ local function universe(fly)
         local old=metaArt
         local group=frame(meta,0,8,400,209)
         metaArt=group
+        local backing=frame(group,0,0,400,209,rgb(14,13,19))
+        rounded(backing,8)
         local art=image(group,0,0,400,209,"MapPanel_"..catalog[i].id)
         local status=text(group,liveX[i],98.55,85,29,"●  "..live[i].." live",12,true,live[i]>0 and green or muted,true)
         metaLive=status
-        hit(group,22,144,356,43,"Open",function() navigate("detail",current,true) end)
+        hit(group,22,144,104,43,"Open",function() navigate("detail",current,true) end)
         sequence(group,1,0,Motion.enter,function(q)
             if not group.Interactable then return end
             art.ImageTransparency=1-q
@@ -454,11 +533,13 @@ local function universe(fly)
         if old then
             old.Interactable=false
             local oldArt=old:FindFirstChildOfClass("ImageLabel")
+            local oldBacking=old:FindFirstChildOfClass("Frame")
             local oldStatus=old:FindFirstChildOfClass("TextLabel")
             local alpha=oldArt.ImageTransparency
             sequence(old,.8,0,Motion.transition,function(q)
                 oldArt.ImageTransparency=alpha+(1-alpha)*q
                 oldStatus.TextTransparency=oldArt.ImageTransparency
+                oldBacking.BackgroundTransparency=oldArt.ImageTransparency
             end,function() old:Destroy() end)
         end
     end
@@ -546,7 +627,10 @@ local function universe(fly)
     local change=env.Input.InputChanged:Connect(function(input)
         if stage.Parent~=page or modal or not win.Visible or intro then return end
         if input.UserInputType==Enum.UserInputType.MouseWheel then
-            zoomAnchor=(Vector2.new(input.Position.X,input.Position.Y)-stage.AbsolutePosition)/scale.Scale
+            local point=Vector2.new(input.Position.X,input.Position.Y)-stage.AbsolutePosition
+            local size=stage.AbsoluteSize
+            if point.X<0 or point.Y<0 or point.X>size.X or point.Y>size.Y then return end
+            zoomAnchor=point/scale.Scale
             if snap then velocity=panSpeed/60;snap=nil end
             zoomTarget=math.clamp(zoomTarget*math.exp(input.Position.Z*.15),.6,1.7)
         elseif drag and (input==drag or (drag.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement)) then
@@ -567,8 +651,10 @@ local function universe(fly)
     text(page,48,148,355,30,"Script Universe",24,true)
     local caption=text(page,48,179,550,18,"",12,false,muted)
     for _,v in {{"Prev",27,-1},{"Next",1379,1}} do
-        image(page,v[2],420,48,48,v[1])
-        hit(page,v[2],420,48,48,v[1],function() beep();choose((current-1+v[3])%#catalog+1) end)
+        local button=navigationButton(v[2],420,48,48,v[1],12,function()
+            beep();choose((current-1+v[3])%#catalog+1)
+        end)
+        chevron(button,24,24,v[3])
     end
     liveUpdate=function()
         caption.Text=string.format("16 scripts · %d online right now · drag anywhere, scroll zoom",online)
@@ -653,7 +739,6 @@ render=function(fly)
     flightWidget=nil
     crumbHome.Text=view=="detail" and "Universe" or "Home"
     crumbEnd.Text="›     "..(view=="detail" and catalog[current].name or "Universe")
-    starLayer.Visible=not prefs.lowq
     if view=="detail" then detail(fly) else universe(fly) end
 end
 local function overlay(name)
@@ -705,7 +790,10 @@ search=function()
     local body=dialog(cover,431,26,592,451)
     body.BackgroundColor3=dark;body.BackgroundTransparency=0;rounded(body,14)
     local bar=frame(body,18,16,556,51,rgb(26,24,32));rounded(bar,9)
-    text(bar,15,0,28,51,"⌕",23,true)
+    local lens=frame(bar,16,17,13,13)
+    rounded(lens,7)
+    make("UIStroke",lens,{Color=muted,Transparency=.18,Thickness=1.5})
+    navLine(bar,27,28,32,33)
     local field=rect("TextBox",bar,44,0,450,51)
     field.Text="";field.PlaceholderText="Search scripts or games..."
     field.TextColor3=ink;field.PlaceholderColor3=muted;field.ClearTextOnFocus=false
@@ -777,16 +865,18 @@ local function windowMotion(opening)
         local out=from+((opening and 0 or 1)-from)*q
         group.GroupTransparency=out
         windowFactor=1-.05*out
+        windowSlide=16*out
         resize()
-        win.Position=UDim2.new(.5,0,.5,16*out)
     end,function()
         if generation~=windowGeneration then return end
         win.Parent=root;win.Visible=opening
         group:Destroy();windowGroup=nil
-        windowFactor=1;resize();win.Position=UDim2.fromScale(.5,.5)
+        windowFactor,windowSlide=1,0
+        resize()
     end)
 end
 hide=function(reset)
+    dragInput=nil
     dismiss();closed=reset
     restoreButton.Visible=true
     windowMotion(false)
@@ -835,6 +925,7 @@ closeIntro=function(immediate)
     end)
 end
 playIntro=function()
+    dragInput=nil
     closeIntro(true)
     if finishing then finishing:Destroy();finishing=nil end
     dismiss()
@@ -903,12 +994,6 @@ env:connect(env.Run.RenderStepped,function(dt)
         end
         if liveUpdate then liveUpdate() end
     end
-    if starLayer.Visible then
-        local age=(now-starClock)*env.Speed
-        for _,s in stars do
-            if age>=s.delay then s.dot.BackgroundTransparency=1-(.12+.73*pulse((age-s.delay)/s.duration)) end
-        end
-    end
     count.Text="●  "..online.." online"
     local step=math.min(.034,dt*env.Speed)
     tickLogo(dt)
@@ -923,7 +1008,7 @@ env:connect(env.Run.RenderStepped,function(dt)
         bar.Size=UDim2.fromOffset(3,levels[i])
     end
     if pageMove and not modal then
-        local p=(env.Input:GetMouseLocation()-win.AbsolutePosition)/scale.Scale
+        local p=(env.Input:GetMouseLocation()+root.AbsolutePosition-win.AbsolutePosition)/scale.Scale
         pageMove(math.min(dt,.05),p)
     end
 end)
@@ -933,7 +1018,7 @@ playIntro()
 task.defer(function()
     if not gui.Parent then return end
     render()
-    local upcoming={"UniverseButton","HomeButton","Prev","Next","SettingsPanel","MapPanel_psy"}
+    local upcoming={"SettingsPanel","MapPanel_psy"}
     for _,entry in catalog do table.insert(upcoming,"Thumb_"..entry.id) end
     for _,entry in catalog do
         local id=entry.id

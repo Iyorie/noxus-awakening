@@ -12,13 +12,15 @@ require(game:GetService("ReplicatedStorage"):WaitForChild("NoxusAwakening"))
 
 ## Play
 
+Drag the empty area of the title bar to move the window. The game stays visible around it, and the window keeps its position after minimizing.
+
 Right Shift toggles the window, slash opens search, and Enter activates a selection. In Universe, drag to pan, scroll to zoom, and use the arrow keys or pagination to select a game. **Replay Intro** plays the animation again.
 
 The **PlaybackSpeed** number attribute defaults to `1`. The intro starts fading at 3.8 seconds and fades for 0.7 seconds.
 
 ## Preloading
 
-The intro starts as soon as its own artwork is ready. The first screen builds underneath it. All 109 bundled textures are then prepared in background batches, including the detail artwork, backgrounds, thumbnails, Universe panels, and settings. The player can navigate while this work runs. On clients that support static DataModel content, the loader prewarms those textures for reuse. The cache otherwise retains prepared pixel data and a bounded set of ready-to-use textures.
+The intro starts as soon as its own artwork is ready. The first screen builds underneath it. All 104 bundled textures are then prepared in background batches, including the detail artwork, backgrounds, thumbnails, Universe panels, and settings. The player can navigate while this work runs. On clients that support static DataModel content, the loader prewarms those textures for reuse. The cache otherwise retains prepared pixel data and a bounded set of ready-to-use textures.
 
 The ScreenGui exposes **AssetsPreloaded**, **AssetsTotal**, and **TexturesPrewarmed** attributes for troubleshooting. The first counts assets whose local data or hosted content is ready. The last counts successful static texture conversions.
 
