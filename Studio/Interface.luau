@@ -52,59 +52,11 @@ local function hit(parent,x,y,w,h,name,fn)
 end
 local gui=make("ScreenGui",env.PlayerGui,{Name="NoxusAwakening",ResetOnSpawn=false,
     IgnoreGuiInset=true,DisplayOrder=20,ZIndexBehavior=Enum.ZIndexBehavior.Sibling})
+env.metrics=gui
 local root=frame(gui,0,0,0,0,rgb(18,18,12))
 root.Size=UDim2.fromScale(1,1)
--- Hidden labels retain shared editable textures until visible UI takes ownership.
-local storage=frame(root,0,0,0,0)
-storage.Visible=false
-local content=game:GetService("ContentProvider")
-local function prepare(parent,name)
-    local label=image(parent,0,0,1,1,name)
-    if label.Image:match("^rbxassetid://") then
-        local status
-        content:PreloadAsync({label.Image},function(_,result) status=result end)
-        assert(status==Enum.AssetFetchStatus.Success,"Unable to load "..name)
-    end
-    return label
-end
-local loading=frame(root,0,0,0,0,rgb(8,7,11))
-loading.Name="Preloader"
-loading.Size=UDim2.fromScale(1,1)
-loading.ZIndex=30
-local progress=text(loading,0,0,360,40,"Preparing artwork…",16,true,ink,true)
-progress.AnchorPoint=Vector2.new(.5,.5)
-progress.Position=UDim2.fromScale(.5,.5)
-local track=frame(loading,0,0,220,3,rgb(40,37,53))
-track.AnchorPoint=Vector2.new(.5,0)
-track.Position=UDim2.new(.5,0,.5,29)
-local bar=frame(track,0,0,0,3,purple)
-local firstScreen={"Outer","Bg_psy","HeaderLeft","HeaderRight","Wordmark","WordmarkGlow","WordmarkMask","Glare","UniverseButton","Panel_psy","Art_psy","Orbit1","Orbit2","BootNeb","BootBeam","BootOrbit0","BootOrbit1","BootOrbit2","BootLogo0","BootLogo1","BootBrow0","BootBrow1","BootState0","BootState1","BootReady0","BootReady1","BootBar","BootSkip"}
-for index,name in firstScreen do
-    local ready=false
-    while not ready do
-        progress.Text=string.format("Loading artwork   %d / %d",index-1,#firstScreen)
-        env.Run.Heartbeat:Wait()
-        local attempt=Instance.new("Folder")
-        attempt.Parent=storage
-        local ok,err=pcall(prepare,attempt,name)
-        if ok then
-            ready=true
-            bar.Size=UDim2.fromScale(index/#firstScreen,1)
-        else
-            attempt:Destroy()
-            warn("Noxus artwork preload: "..tostring(err))
-            progress.Text="Could not load "..name
-            local retry=Instance.new("TextButton")
-            retry.Text="Retry"
-            retry.Size=UDim2.fromOffset(110,34)
-            retry.AnchorPoint=Vector2.new(.5,0)
-            retry.Position=UDim2.new(.5,0,.5,45)
-            retry.Parent=loading
-            retry.Activated:Wait()
-            retry:Destroy()
-        end
-    end
-end
+-- A solid background can be drawn as soon as the client script starts.
+root.BackgroundColor3=rgb(8,7,11)
 local outside=image(root,0,0,0,0,"Outer")
 outside.Size=UDim2.fromScale(1,1)
 local windowFactor=1
@@ -305,13 +257,9 @@ end
 local function detail(fly)
     local e=catalog[current]
     changeBackground(e.id)
-    local info=rect("CanvasGroup",page,921,147,498,633)
+    local info=frame(page,921,147,498,633)
     info.Name="DetailPanel"
     image(info,0,0,498,633,"Panel_"..e.id)
-    sequence(info,1.1,.15,Motion.enter,function(q)
-        info.Position=UDim2.fromOffset(921+30*(1-q),147)
-        info.GroupTransparency=1-q
-    end)
     local stat=text(info,31,182,130,29,"",16,true)
     liveUpdate=function() stat.Text="●  "..live[current].."  live";stat.TextColor3=green end
     liveUpdate()
@@ -348,6 +296,18 @@ local function detail(fly)
     spinner.Destroying:Once(function() spinConnection:Disconnect() end)
     hit(info,31,572,213,36,"CopyLoader",function() notify("Loader copied") end)
     hit(info,254,572,213,36,"Discord",function() notify("Opening Discord") end)
+    local sprites,labels,objects={},{},{}
+    for _,o in info:GetDescendants() do
+        if o:IsA("ImageLabel") then table.insert(sprites,{o,o.ImageTransparency}) end
+        if o:IsA("TextLabel") then table.insert(labels,{o,o.TextTransparency}) end
+        if o:IsA("GuiObject") and o.BackgroundTransparency<1 then table.insert(objects,{o,o.BackgroundTransparency}) end
+    end
+    sequence(info,1.1,.15,Motion.enter,function(q)
+        info.Position=UDim2.fromOffset(921+30*(1-q),147)
+        for _,part in sprites do part[1].ImageTransparency=1-(1-part[2])*q end
+        for _,part in labels do part[1].TextTransparency=1-(1-part[2])*q end
+        for _,part in objects do part[1].BackgroundTransparency=1-(1-part[2])*q end
+    end)
     local hero=frame(page,130,277,620,349)
     local travel=hero
     hero=frame(travel,0,0,620,349)
@@ -398,7 +358,8 @@ local function detail(fly)
         end
         return
     end
-    local strips={}
+    local strips,stripEdges={},{}
+    local sourceSize=env:imageSize("Art_"..e.id)
     local segments=62
     local stripWidth=620/segments
     art.ImageTransparency=1
@@ -406,8 +367,13 @@ local function detail(fly)
     for n=1,segments do
         local slice=image(hero,0,0,stripWidth,349,"Art_"..e.id)
         slice.AnchorPoint=Vector2.new(.5,.5)
-        slice.ImageRectOffset=Vector2.new((n-1)*stripWidth,0)
-        slice.ImageRectSize=Vector2.new(stripWidth,349)
+        -- Adjacent slices share two real source pixels as a texture gutter.
+        -- The shared pixels close subpixel gaps when native GUI bounds round.
+        local left=math.max(0,math.floor((n-1)*sourceSize.X/segments)-2)
+        local right=math.min(sourceSize.X,math.floor(n*sourceSize.X/segments)+2)
+        slice.ImageRectOffset=Vector2.new(left,0)
+        slice.ImageRectSize=Vector2.new(right-left,sourceSize.Y)
+        stripEdges[n]=Vector2.new(left,right)*620/sourceSize.X-Vector2.new(310,310)
         strips[n]=slice
     end
     local tilt=Vector2.zero
@@ -432,14 +398,15 @@ local function detail(fly)
             return Vector2.new(310+x*cy*perspective,174.5+(y*cx-z*sx)*perspective)
         end
         for n,slice in strips do
-            local left=(n-1)*stripWidth-310
-            local top=project(left+stripWidth/2,-174.5)
-            local bottom=project(left+stripWidth/2,174.5)
-            local across=project(left+stripWidth,0)-project(left,0)
+            local edges=stripEdges[n]
+            local x=(edges.X+edges.Y)/2
+            local top=project(x,-174.5)
+            local bottom=project(x,174.5)
+            local across=project(edges.Y,0)-project(edges.X,0)
             local axis=bottom-top
             local center=(top+bottom)*.5
             slice.Position=UDim2.fromOffset(center.X,center.Y)
-            slice.Size=UDim2.fromOffset(across.Magnitude+.85,axis.Magnitude)
+            slice.Size=UDim2.fromOffset(across.Magnitude+1,axis.Magnitude)
             slice.Rotation=-math.deg(math.atan2(axis.X,axis.Y))
         end
     end
@@ -472,19 +439,27 @@ local function universe(fly)
         end
         metaIndex=i
         local old=metaArt
-        local group=rect("CanvasGroup",meta,0,8,400,209)
+        local group=frame(meta,0,8,400,209)
         metaArt=group
-        image(group,0,0,400,209,"MapPanel_"..catalog[i].id)
-        metaLive=text(group,liveX[i],98.55,85,29,"●  "..live[i].." live",12,true,live[i]>0 and green or muted,true)
+        local art=image(group,0,0,400,209,"MapPanel_"..catalog[i].id)
+        local status=text(group,liveX[i],98.55,85,29,"●  "..live[i].." live",12,true,live[i]>0 and green or muted,true)
+        metaLive=status
         hit(group,22,144,356,43,"Open",function() navigate("detail",current,true) end)
         sequence(group,1,0,Motion.enter,function(q)
-            group.GroupTransparency=1-q
+            if not group.Interactable then return end
+            art.ImageTransparency=1-q
+            status.TextTransparency=1-q
             group.Position=UDim2.fromOffset(0,8*(1-q))
         end)
         if old then
             old.Interactable=false
-            local alpha=old.GroupTransparency
-            sequence(old,.8,0,Motion.transition,function(q) old.GroupTransparency=alpha+(1-alpha)*q end,function() old:Destroy() end)
+            local oldArt=old:FindFirstChildOfClass("ImageLabel")
+            local oldStatus=old:FindFirstChildOfClass("TextLabel")
+            local alpha=oldArt.ImageTransparency
+            sequence(old,.8,0,Motion.transition,function(q)
+                oldArt.ImageTransparency=alpha+(1-alpha)*q
+                oldStatus.TextTransparency=oldArt.ImageTransparency
+            end,function() old:Destroy() end)
         end
     end
     local pager=frame(page,557,793,340,35,dark,.12);rounded(pager,12)
@@ -493,6 +468,9 @@ local function universe(fly)
         local e=catalog[i]
         updateMeta(i)
         changeBackground(e.id)
+        local previous=catalog[(i-2)%#catalog+1].id
+        local nextId=catalog[i%#catalog+1].id
+        env:preload({"Panel_"..e.id,"Art_"..e.id,"Bg_"..previous,"Bg_"..nextId,"MapPanel_"..previous,"MapPanel_"..nextId})
         local x=13
         for j,m in markers do
             local w=i==j and 34 or 11
@@ -829,7 +807,7 @@ replay.AnchorPoint=Vector2.new(1,1);replay.Position=UDim2.new(1,-12,1,-8)
 text(replay,0,0,119,25,"REPLAY INTRO",10,true,muted,true)
 
 -- Intro frames come from the original CSS keyframes sampled on one shared clock.
-local introTick,finishing,fadeTick
+local introTick,finishing
 closeIntro=function(immediate)
     if not intro then return end
     local layer=intro
@@ -850,18 +828,17 @@ closeIntro=function(immediate)
             reveal:Destroy()
         end)
     end
-    fadeTick=animateFilm
-    sequence(layer,.7,0,Motion.ease,function(q) layer.GroupTransparency=q end)
+    sequence(layer,.7,0,Motion.ease,function(q) animateFilm(1-q) end)
     task.delay(.7/env.Speed,function()
-        if finishing==layer then finishing=nil;fadeTick=nil end
+        if finishing==layer then finishing=nil end
         layer:Destroy()
     end)
 end
 playIntro=function()
     closeIntro(true)
-    if finishing then finishing:Destroy();finishing=nil;fadeTick=nil end
+    if finishing then finishing:Destroy();finishing=nil end
     dismiss()
-    local layer=make("CanvasGroup",root,{Size=UDim2.fromScale(1,1),BackgroundColor3=rgb(8,7,11),BorderSizePixel=0,ZIndex=20,Active=true})
+    local layer=make("Frame",root,{Name="Intro",Size=UDim2.fromScale(1,1),BackgroundColor3=rgb(8,7,11),BorderSizePixel=0,ZIndex=20,Active=true})
     intro=layer
     local film=require(owner.IntroFilm).new(env,layer,owner)
     local videoId=owner:GetAttribute("IntroVideoId")
@@ -874,22 +851,26 @@ playIntro=function()
         movie.Volume=0;movie.Visible=false
         movie.Video="rbxassetid://"..tostring(videoId)
     end
+    local skip=hit(layer,0,0,118,39,"SkipIntro",function() closeIntro(false) end)
+    skip.ZIndex=3;skip.AnchorPoint=Vector2.new(1,1);skip.Position=UDim2.new(1,-30,1,-25)
+    local skipLabel=image(skip,0,0,118,39,"BootSkip")
     local started=env.elapsed()
-    local function step()
+    local function step(opacity)
         local elapsed=(env.elapsed()-started)*env.Speed
-        if movie and movie.IsLoaded then
+        local alpha=opacity or 1
+        layer.BackgroundTransparency=1-alpha
+        skipLabel.ImageTransparency=1-alpha
+        if movie and movie.IsLoaded and alpha==1 then
             if not movie.Visible then
                 movie.TimePosition=math.min(elapsed,movie.TimeLength)
                 movie.Visible=true;movie:Play()
             end
         else
-            film(elapsed)
+            if movie then movie.Visible=false end
+            film(elapsed,alpha)
         end
         if elapsed>=3.8 and intro==layer then closeIntro(false) end
     end
-    local skip=hit(layer,0,0,118,39,"SkipIntro",function() closeIntro(false) end)
-    skip.ZIndex=3;skip.AnchorPoint=Vector2.new(1,1);skip.Position=UDim2.new(1,-30,1,-25)
-    image(skip,0,0,118,39,"BootSkip")
     introTick=step;step()
 end
 env:connect(env.Input.InputBegan,function(input,processed)
@@ -913,7 +894,6 @@ local mix,mixSpeed,musicTime=1,0,0
 local lastStatus=env.elapsed()
 env:connect(env.Run.RenderStepped,function(dt)
     if introTick then introTick();return end
-    if fadeTick then fadeTick() end
     if not win.Visible then return end
     local now=env.elapsed()
     if now-lastStatus>=4.5 then
@@ -947,9 +927,25 @@ env:connect(env.Run.RenderStepped,function(dt)
         pageMove(math.min(dt,.05),p)
     end
 end)
-owner.Destroying:Once(function() env:destroy();gui:Destroy() end)
-render()
+owner.Destroying:Once(function() gui:Destroy();env:destroy() end)
 playIntro()
-storage:Destroy()
-loading:Destroy()
+-- Render the first screen and prewarm the Universe while its intro is on top.
+task.defer(function()
+    if not gui.Parent then return end
+    render()
+    local upcoming={"UniverseButton","HomeButton","Prev","Next","SettingsPanel","MapPanel_psy"}
+    for _,entry in catalog do table.insert(upcoming,"Thumb_"..entry.id) end
+    for _,entry in catalog do
+        local id=entry.id
+        for _,prefix in {"Panel_","Art_","MapPanel_","Bg_"} do
+            table.insert(upcoming,prefix..id)
+        end
+    end
+    for _,asset in env.assets:GetChildren() do table.insert(upcoming,asset.Name) end
+    gui:SetAttribute("AssetsTotal",#env.assets:GetChildren())
+    env:preload(upcoming)
+    task.spawn(function()
+        pcall(env.contentProvider.PreloadAsync,env.contentProvider,{sound})
+    end)
+end)
 end

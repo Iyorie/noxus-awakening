@@ -35,18 +35,21 @@ function Intro.new(env,layer,owner)
     for i=0,2 do orbits[i+1]=sprite("BootOrbit"..i) end
     local beam=sprite("BootBeam")
     local function letters(name,width,height)
-        local sprites={}
+        local sprites,cellSizes={},{}
         for i=0,1 do
             local o=sprite(name..i)
-            o.ImageRectSize=Vector2.new(width,height)
+            local size=env:imageSize(name..i)
+            local cell=Vector2.new(size.X,size.Y/4)
+            o.ImageRectSize=cell
             sprites[i+1]=o
+            cellSizes[i+1]=cell
         end
         return function(x,y,scale,opacity,blur)
             local index=math.clamp(math.floor(blur/2+.5),0,6)
             local active=math.floor(index/4)+1
             for i,o in sprites do o.Visible=i==active and opacity>.0001 end
             local o=sprites[active]
-            o.ImageRectOffset=Vector2.new(0,index%4*height)
+            o.ImageRectOffset=Vector2.new(0,index%4*cellSizes[active].Y)
             o.Position=UDim2.new(.5,x,.5,y)
             o.Size=UDim2.fromOffset(scale*width,scale*height)
             o.ImageTransparency=1-opacity
@@ -66,31 +69,32 @@ function Intro.new(env,layer,owner)
     local radii={.5,1,2,3,4,6,8,12}
     local sizes={{.66,680,736,447},{.55,570,626,383},{.44,460,516,321}}
     local values=table.create(16)
-    return function(t)
+    return function(t,opacity)
+        local alpha=opacity or 1
         local time=math.clamp(t*240,0,#data-1)
         local k=math.floor(time)+1
         local a,b=data[k],data[math.min(k+1,#data)]
         for j=1,16 do values[j]=a[j]+(b[j]-a[j])*(time%1) end
         local width=layer.AbsoluteSize.X
-        neb.ImageTransparency=1-values[1]
+        neb.ImageTransparency=1-values[1]*alpha
         for i,o in orbits do
             local spec=sizes[i]
             local idx=2+(i-1)*3
             local scale=math.min(width*spec[1],spec[2])/spec[2]*values[idx+1]
             o.Size=UDim2.fromOffset(spec[3]*scale,spec[4]*scale)
             o.Rotation=values[idx+2]
-            o.ImageTransparency=1-values[idx]
+            o.ImageTransparency=1-values[idx]*alpha
         end
         for j,dot in stars do
             local i=j-1
             local x=clamp01((t-(i%9)*.1)/3)
             local opacity=if x<=.55 then .8*motion.sample(motion.ease,x/.55) else .8-.55*motion.sample(motion.ease,(x-.55)/.45)
             local size=(1+i%2)*motion.sample(motion.ease,x)
-            dot.BackgroundTransparency=1-opacity;dot.Size=UDim2.fromOffset(size,size)
+            dot.BackgroundTransparency=1-opacity*alpha;dot.Size=UDim2.fromOffset(size,size)
         end
         beam.Size=UDim2.fromOffset((width*.8+48)*values[15],49)
-        beam.ImageTransparency=1-values[14]
-        local opacity,scale,blur=values[11],values[12],values[13]
+        beam.ImageTransparency=1-values[14]*alpha
+        local opacity,scale,blur=values[11]*alpha,values[12],values[13]
         local font=math.clamp(width*.09,42,112)/112
         local h=64.4*font
         logo(-.5*scale,-18.5*scale,font*scale,opacity,blur)
