@@ -2,28 +2,38 @@
 
 ## Install
 
-Insert NoxusAwakening.rbxmx from file under StarterPlayer > StarterPlayerScripts. Press Play. The LocalScript contains the environment, interface, catalog, and pixel data. No external HTTP requests run in game.
+Insert **NoxusAwakening.rbxmx** under **StarterPlayer > StarterPlayerScripts** and press **Play**. The model includes the LocalScript, its supporting modules, and the artwork.
 
-## GitHub loader
+For the requireable model, insert **NoxusAwakening-Module.rbxmx** under **ReplicatedStorage** and run this from a client LocalScript.
 
-The standalone Luau entry point loads the interface, catalog, environment, and pixel data from this public repository. Run it in a client runtime that provides both `game:HttpGet` and `loadstring`. The Studio installation above uses the bundled model.
+```luau
+require(game:GetService("ReplicatedStorage"):WaitForChild("NoxusAwakening"))
+```
+
+## GitHub launcher
+
+The existing launcher uses the same interface, higher-density artwork, and 109-texture background preloader as the Studio models. It needs a client runtime with the GitHub fetch and Luau loading functions used by the original entry point. Artwork downloads use 11 immutable data packs and are reused throughout a session. The first two packs supply the intro and opening screen.
 
 ```luau
 assert(loadstring(game:HttpGet("https://raw.githubusercontent.com/Iyorie/noxus-awakening/refs/heads/main/Source/NoxusAwakening.client.luau")))()
 ```
 
-## Artwork
+## Play
 
-The default image provider uses EditableImage. For a published experience, use its applicable Mesh & Image API permissions or upload the PNGs through Asset Manager. To use an uploaded PNG, open NoxusAwakening > Images > the matching folder and add a string attribute named AssetId containing the numeric image ID. You can mix providers image by image.
+Right Shift toggles the window, slash opens search, and Enter activates a selection. In Universe, drag to pan, scroll to zoom, and use the arrow keys or pagination to select a game. **Replay Intro** plays the animation again.
 
-## Playback
+The **PlaybackSpeed** number attribute defaults to `1`. The intro starts fading at 3.8 seconds and fades for 0.7 seconds.
 
-The PlaybackSpeed number attribute on the LocalScript defaults to 1.12. Set it to 1 for the source intro timing. Right Shift toggles the window, slash opens search, and Enter activates the selection. In Universe, drag to pan, scroll to zoom, and use the arrow keys or pagination to select a game. Replay Intro restarts the sequence.
+## Preloading
 
-## Custom environment
+The intro starts as soon as its own artwork is ready. The first screen builds underneath it. All 109 bundled textures are then prepared in background batches, including the detail artwork, backgrounds, thumbnails, Universe panels, and settings. The player can navigate while this work runs. On clients that support static DataModel content, the loader prewarms those textures for reuse. The cache otherwise retains prepared pixel data and a bounded set of ready-to-use textures.
 
-Environment.luau constructs the per-instance environment passed into Interface.luau. It owns the input and render services, clock, animation speed, tween factory, connections, image provider and shared texture cache. To change those dependencies, edit the Environment ModuleScript inside the imported model.
+The ScreenGui exposes **AssetsPreloaded**, **AssetsTotal**, and **TexturesPrewarmed** attributes for troubleshooting. The first counts assets whose local data or hosted content is ready. The last counts successful static texture conversions.
 
-## Fidelity
+The model uses EditableImage with embedded artwork by default. Published experiences require Roblox's Mesh & Image API setting. For hosted PNGs, add a string attribute named **AssetId** with the numeric asset ID to the corresponding folder under **NoxusAwakening > Images**. The preloader also submits configured hosted PNGs and the bundled UI sound to ContentProvider.
 
-The intro uses 92 frames sampled from the original HTML at 24 fps. Frames are stored in 512 × 312 tiles. The header, settings, game artwork, and 16 detail panels incorporate browser-rendered PNGs. Roblox draws the interactive controls, search results, Universe map, animations, and moving statistics. Pointer-sensitive effects, text rendering, resizing, and transitions can differ from the browser. The source models activity locally and gives feedback messages for activation, copying and Discord. Music is a visual toggle; the supplied page has no soundtrack file.
+## Source and rendering
+
+The PNGs include higher-density browser renders for the intro, headers, detail panels, artwork and Universe cards. The intro interpolates CSS motion sampled at 240 Hz. Native Roblox projection, blur, text and compositing still differ from Chromium.
+
+**Noxus-Intro.mp4** contains the fixed 60 fps browser intro capture. For an optional Roblox-hosted copy, set **IntroVideoId** to the video asset ID and leave **PlaybackSpeed** at `1`. The embedded Luau intro starts immediately and continues while that optional video loads.
